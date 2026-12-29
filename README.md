@@ -22,3 +22,5 @@ Copy `.env.example` to `.env.local` if the API is not on `http://127.0.0.1:8000`
 - Readiness score
 - Client reply re-evaluation
 - Markdown, JSON, client email, and browser PDF export
+- Light/dark theme with saved preference
+- Browser-based demo account creation and sign-in

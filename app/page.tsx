@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Item = { category: string; text: string; source_quote?: string };
 type Question = { priority: string; question: string; options: string[] };
@@ -18,6 +18,59 @@ export default function Home() {
   const [result, setResult] = useState<Analysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [currentUser, setCurrentUser] = useState<{name:string;email:string} | null>(null);
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("briefready-theme");
+    const preferredDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    setTheme(savedTheme === "dark" || (!savedTheme && preferredDark) ? "dark" : "light");
+    const savedUser = localStorage.getItem("briefready-current-user");
+    if (savedUser) setCurrentUser(JSON.parse(savedUser));
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("briefready-theme", theme);
+  }, [theme]);
+
+  async function hashPassword(value: string) {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(bytes)).map(b => b.toString(16).padStart(2,"0")).join("");
+  }
+
+  async function submitAuth(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError("");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) return setAuthError("Email and password are required.");
+    if (password.length < 6) return setAuthError("Password must be at least 6 characters.");
+    if (authMode === "signup" && !name.trim()) return setAuthError("Name is required.");
+    const users = JSON.parse(localStorage.getItem("briefready-users") || "{}");
+    const passwordHash = await hashPassword(password);
+    if (authMode === "signup") {
+      if (users[normalizedEmail]) return setAuthError("An account with this email already exists.");
+      users[normalizedEmail] = { name: name.trim(), passwordHash };
+      localStorage.setItem("briefready-users", JSON.stringify(users));
+    } else {
+      if (!users[normalizedEmail] || users[normalizedEmail].passwordHash !== passwordHash)
+        return setAuthError("Incorrect email or password.");
+    }
+    const user = { name: authMode === "signup" ? name.trim() : users[normalizedEmail].name, email: normalizedEmail };
+    localStorage.setItem("briefready-current-user", JSON.stringify(user));
+    setCurrentUser(user); setAuthOpen(false); setPassword("");
+  }
+
+  function logout() {
+    localStorage.removeItem("briefready-current-user");
+    setCurrentUser(null);
+  }
 
   async function analyze(reclientReply = false) {
     if (!text.trim()) return setError("Paste a client request first.");
@@ -51,7 +104,15 @@ export default function Home() {
   }
 
   return <main>
-    <header><div className="brand">BRIEFREADY <b>AI</b></div><div className="tag">Requirement triage copilot</div></header>
+    <header><div className="brand">BRIEFREADY <b>AI</b></div>
+      <div className="header-actions">
+        <button className="theme-button" onClick={() => setTheme(theme==="light"?"dark":"light")} aria-label="Toggle theme">
+          {theme==="light" ? "☾ Dark" : "☀ Light"}
+        </button>
+        {currentUser ? <><span className="user-name">Hi, {currentUser.name}</span><button className="auth-button" onClick={logout}>Sign out</button></> :
+          <button className="auth-button" onClick={() => {setAuthMode("signin");setAuthOpen(true);}}>Sign in</button>}
+      </div>
+    </header>
     <section className="hero"><p className="eyebrow">FROM VAGUE REQUEST TO CLEAR SCOPE</p>
       <h1>Turn messy client messages into <span>ready-to-send briefs.</span></h1>
       <p>Extract confirmed requirements, expose missing details, and generate prioritized client questions.</p>
@@ -82,5 +143,22 @@ export default function Home() {
           </div>}
       </div>
     </section>
+    {authOpen && <div className="modal-backdrop" onMouseDown={() => setAuthOpen(false)}>
+      <div className="auth-modal" onMouseDown={e => e.stopPropagation()}>
+        <button className="modal-close" onClick={() => setAuthOpen(false)}>×</button>
+        <p className="eyebrow">BRIEFREADY ACCOUNT</p>
+        <h2>{authMode==="signin" ? "Welcome back" : "Create your account"}</h2>
+        <p>{authMode==="signin" ? "Sign in to continue to your workspace." : "Create an account to save your local demo session."}</p>
+        <form onSubmit={submitAuth}>
+          {authMode==="signup" && <><label>Name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="Your name"/></>}
+          <label>Email</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/>
+          <label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/>
+          {authError && <p className="error">{authError}</p>}
+          <button type="submit">{authMode==="signin" ? "Sign in" : "Create account"}</button>
+        </form>
+        <p className="auth-switch">{authMode==="signin" ? "New to BriefReady?" : "Already have an account?"} <button onClick={() => {setAuthMode(authMode==="signin"?"signup":"signin");setAuthError("");}}>{authMode==="signin"?"Create account":"Sign in"}</button></p>
+        <small className="demo-note">Demo account data is stored only in this browser. This is not production authentication.</small>
+      </div>
+    </div>}
   </main>;
 }
