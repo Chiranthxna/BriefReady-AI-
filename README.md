@@ -13,6 +13,15 @@ Optional: set `OPENAI_API_KEY` before starting the backend to enable LLM enhance
 
 Copy `.env.example` to `.env.local` if the API is not on `http://127.0.0.1:8000`.
 
+## Docker
+
+```powershell
+docker compose build
+docker compose up -d
+```
+
+Open http://localhost:3001. The API runs at http://localhost:8010 and docs at http://localhost:8010/docs.
+
 ## Features
 - Auto-detected Web, Mobile, E-commerce, or SaaS domain
 - Confirmed requirements with exact source quotes
