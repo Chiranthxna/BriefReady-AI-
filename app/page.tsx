@@ -8,6 +8,10 @@ type Analysis = {
   domain: string; readiness_score: number; confirmed: Item[]; missing: Item[];
   questions: Question[]; contradictions: Item[]; warning?: string;
 };
+type ChatRecord = {
+  id: string; title: string; createdAt: number; updatedAt: number;
+  text: string; domain: string; reply: string; result: Analysis | null; editedResponse: string;
+};
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
@@ -27,6 +31,12 @@ export default function Home() {
   const [name, setName] = useState("");
   const [currentUser, setCurrentUser] = useState<{name:string;email:string} | null>(null);
   const [authError, setAuthError] = useState("");
+  const [library, setLibrary] = useState<ChatRecord[]>([]);
+  const [currentChatId, setCurrentChatId] = useState("");
+  const [chatTitle, setChatTitle] = useState("New client notebook");
+  const [search, setSearch] = useState("");
+  const [editedResponse, setEditedResponse] = useState("");
+  const [editingResponse, setEditingResponse] = useState(false);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("briefready-theme");
@@ -34,6 +44,8 @@ export default function Home() {
     setTheme(savedTheme === "dark" || (!savedTheme && preferredDark) ? "dark" : "light");
     const savedUser = localStorage.getItem("briefready-current-user");
     if (savedUser) setCurrentUser(JSON.parse(savedUser));
+    const savedLibrary = localStorage.getItem("briefready-library");
+    if (savedLibrary) setLibrary(JSON.parse(savedLibrary));
   }, []);
 
   useEffect(() => {
@@ -84,9 +96,63 @@ export default function Home() {
       if (!users[normalizedEmail] || users[normalizedEmail].passwordHash !== passwordHash)
         return setAuthError("Incorrect email or password.");
     }
+
     const user = { name: authMode === "signup" ? name.trim() : users[normalizedEmail].name, email: normalizedEmail };
     localStorage.setItem("briefready-current-user", JSON.stringify(user));
     setCurrentUser(user); setAuthOpen(false); setPassword("");
+  }
+
+  function markdownFrom(result: Analysis) {
+    return `# ${chatTitle}\n\nReadiness: ${result.readiness_score}%\n\n## Confirmed\n${result.confirmed.map(x => `- ${x.text}`).join("\n")}\n\n## Missing\n${result.missing.map(x => `- ${x.text}`).join("\n")}\n\n## Client Questions\n${result.questions.map(x => `- ${x.question}`).join("\n")}`;
+  }
+
+  function persistChat(nextResult: Analysis | null, overrides: Partial<ChatRecord> = {}) {
+    const now = Date.now();
+    const id = currentChatId || crypto.randomUUID();
+    const title = overrides.title || chatTitle || "New client notebook";
+    const record: ChatRecord = {
+      id, title, createdAt: overrides.createdAt || now, updatedAt: now,
+      text: overrides.text ?? text, domain: overrides.domain ?? domain,
+      reply: overrides.reply ?? reply, result: nextResult,
+      editedResponse: overrides.editedResponse ?? (nextResult ? markdownFrom(nextResult) : "")
+    };
+    setCurrentChatId(id); setChatTitle(title);
+    setLibrary(prev => {
+      const next = [record, ...prev.filter(x => x.id !== id)].sort((a,b) => b.updatedAt-a.updatedAt);
+      localStorage.setItem("briefready-library", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function newChat() {
+    setCurrentChatId(""); setChatTitle("New client notebook"); setText(""); setReply("");
+    setDomain("auto"); setResult(null); setEditedResponse(""); setEditingResponse(false); setError("");
+  }
+
+  function loadChat(chat: ChatRecord) {
+    setCurrentChatId(chat.id); setChatTitle(chat.title); setText(chat.text);
+    setDomain(chat.domain); setReply(chat.reply); setResult(chat.result);
+    setEditedResponse(chat.editedResponse); setEditingResponse(false); setError("");
+  }
+
+  function renameChat(title: string) {
+    setChatTitle(title);
+    if (!currentChatId) return;
+    setLibrary(prev => {
+      const next = prev.map(x => x.id === currentChatId ? {...x,title,updatedAt:Date.now()} : x);
+      localStorage.setItem("briefready-library", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function saveEditedResponse() {
+    setEditingResponse(false);
+    if (!currentChatId) persistChat(result, {editedResponse});
+    else setLibrary(prev => {
+      const next = prev.map(x => x.id === currentChatId ? {...x,editedResponse,updatedAt:Date.now()} : x);
+      localStorage.setItem("briefready-library", JSON.stringify(next));
+      return next;
+    });
   }
 
   function logout() {
@@ -103,7 +169,11 @@ export default function Home() {
         body: JSON.stringify(reclientReply ? { original: text, reply, previous: result } : { text, domain })
       });
       if (!res.ok) throw new Error(await res.text());
-      setResult(await res.json());
+      const analysis = await res.json();
+      setResult(analysis);
+      const markdown = markdownFrom(analysis);
+      setEditedResponse(markdown);
+      persistChat(analysis, {editedResponse: markdown, text, domain, reply});
     } catch (e) { setError(e instanceof Error ? e.message : "Analysis failed."); }
     finally { setLoading(false); }
   }
@@ -140,7 +210,19 @@ export default function Home() {
       <p>Extract confirmed requirements, expose missing details, and generate prioritized client questions.</p>
     </section>
     <section className="workspace">
+      <aside className="library">
+        <div className="library-head"><span>CLIENT LIBRARY</span><button onClick={newChat}>＋ New</button></div>
+        <input className="library-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search client notebooks..." />
+        <div className="chat-list">
+          {library.filter(x => x.title.toLowerCase().includes(search.toLowerCase())).map(chat =>
+            <button key={chat.id} className={`chat-item ${chat.id===currentChatId?"active":""}`} onClick={()=>loadChat(chat)}>
+              <b>{chat.title}</b><small>{new Date(chat.updatedAt).toLocaleDateString()} · {chat.result?.domain || "Draft"}</small>
+            </button>)}
+          {library.length===0 && <p className="library-empty">Your client notebooks will appear here after analysis.</p>}
+        </div>
+      </aside>
       <div className="panel input-panel"><div className="panel-title"><b>01</b> CLIENT INPUT</div>
+        <label>Client notebook / chart name</label><input className="chat-name" value={chatTitle} onChange={e=>renameChat(e.target.value)} placeholder="Client name or project" />
         <label>Project type</label><select value={domain} onChange={e => setDomain(e.target.value)}>
           <option value="auto">Auto-detect</option><option value="web">Web app</option>
           <option value="mobile">Mobile app</option><option value="ecommerce">E-commerce</option>
@@ -152,7 +234,7 @@ export default function Home() {
         {error && <p className="error">{error}</p>}
       </div>
       <div className="panel output-panel"><div className="panel-title"><b>02</b> STRUCTURED BRIEF</div>
-        {!result ? <div className="empty">Your confirmed facts, missing details, and client questions will appear here.</div> :
+        {!result ? <div className="empty"><div><b>Ready for your first analysis</b><br/>Paste a client request, choose a project type, and click Analyze request.</div></div> :
           <div>
             <div className="score-row"><div><small>READINESS SCORE</small><strong>{result.readiness_score}%</strong></div><div className="score-bar"><i style={{width:`${result.readiness_score}%`}}/></div></div>
             {result.warning && <p className="warning">{result.warning}</p>}
@@ -160,6 +242,11 @@ export default function Home() {
             <h3>Missing details</h3>{result.missing.map((x,i)=><div className="item missing" key={i}><b>{x.category}</b>{x.text}</div>)}
             <h3>Client questions</h3>{result.questions.map((q,i)=><div className="question" key={i}><b>{q.priority}</b>{q.question}{q.options.length>0&&<small>{q.options.join(" · ")}</small>}</div>)}
             {result.contradictions.length>0&&<><h3>Contradictions / ambiguity</h3>{result.contradictions.map((x,i)=><div className="item conflict" key={i}>{x.text}</div>)}</>}
+            <div className="response-editor">
+              <div className="response-editor-head"><h3>Edit AI response</h3><button onClick={()=>setEditingResponse(!editingResponse)}>{editingResponse?"Cancel":"Edit response"}</button></div>
+              {editingResponse ? <><textarea value={editedResponse} onChange={e=>setEditedResponse(e.target.value)} /><button className="save-response" onClick={saveEditedResponse}>Save edited response</button></> :
+                <pre>{editedResponse || markdownFrom(result)}</pre>}
+            </div>
             <div className="actions"><button onClick={()=>download("md")}>Download Markdown</button><button onClick={()=>download("json")}>Download JSON</button><button onClick={copyEmail}>Copy Client Email</button><button onClick={()=>window.print()}>Print / Save PDF</button></div>
             <div className="reply"><h3>Client replied?</h3><textarea value={reply} onChange={e=>setReply(e.target.value)} placeholder="Paste the client's reply here..."/><button onClick={()=>analyze(true)}>Re-evaluate brief</button></div>
           </div>}
