@@ -23,6 +23,7 @@ export default function Home() {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState("");
   const [currentUser, setCurrentUser] = useState<{name:string;email:string} | null>(null);
   const [authError, setAuthError] = useState("");
@@ -45,12 +46,33 @@ export default function Home() {
     return Array.from(new Uint8Array(bytes)).map(b => b.toString(16).padStart(2,"0")).join("");
   }
 
+  function recommendPassword() {
+    const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lower = "abcdefghijkmnopqrstuvwxyz";
+    const numbers = "23456789";
+    const special = "!@#$%&*?";
+    const all = upper + lower + numbers + special;
+    const random = crypto.getRandomValues(new Uint8Array(12));
+    const chars = [upper[random[0] % upper.length], lower[random[1] % lower.length],
+      numbers[random[2] % numbers.length], special[random[3] % special.length]];
+    for (let i = 4; i < 12; i++) chars.push(all[random[i] % all.length]);
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = random[i % random.length] % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    setPassword(chars.join(""));
+    setShowPassword(true);
+  }
+
   async function submitAuth(e: React.FormEvent) {
     e.preventDefault();
     setAuthError("");
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !password) return setAuthError("Email and password are required.");
-    if (password.length < 6) return setAuthError("Password must be at least 6 characters.");
+    if (authMode === "signup" && !/(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9])/.test(password))
+      return setAuthError("Password must contain one capital letter, one number, and one special character.");
+    if (authMode === "signup" && password.length < 8)
+      return setAuthError("Password must be at least 8 characters.");
     if (authMode === "signup" && !name.trim()) return setAuthError("Name is required.");
     const users = JSON.parse(localStorage.getItem("briefready-users") || "{}");
     const passwordHash = await hashPassword(password);
@@ -152,7 +174,12 @@ export default function Home() {
         <form onSubmit={submitAuth}>
           {authMode==="signup" && <><label>Name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="Your name"/></>}
           <label>Email</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/>
-          <label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/>
+          <label>Password</label>
+          <div className="password-field">
+            <input type={showPassword ? "text" : "password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder={authMode==="signup"?"8+ characters with capital, number & symbol":"Your password"} />
+            <button type="button" className="password-eye" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"Hide password":"Show password"}>{showPassword?"🙈":"👁"}</button>
+          </div>
+          {authMode==="signup" && <button type="button" className="recommend-password" onClick={recommendPassword}>✨ Recommend a strong password</button>}
           {authError && <p className="error">{authError}</p>}
           <button type="submit">{authMode==="signin" ? "Sign in" : "Create account"}</button>
         </form>

@@ -24,3 +24,4 @@ Copy `.env.example` to `.env.local` if the API is not on `http://127.0.0.1:8000`
 - Markdown, JSON, client email, and browser PDF export
 - Light/dark theme with saved preference
 - Browser-based demo account creation and sign-in
+- Password visibility toggle, strong-password validation, and recommended password generator
