@@ -116,5 +116,18 @@ def reanalyze(req:ReAnalyzeRequest):
     if not req.reply.strip():raise HTTPException(400,"Paste a client reply first.")
     combined=req.original+"\n\nCLIENT REPLY:\n"+req.reply
     base=deterministic(combined,"auto")
+    previous=req.previous
+    if previous:
+        new_confirmed=base.confirmed
+        prior_confirmed=[Item(**x) for x in previous.get("confirmed",[])]
+        base.confirmed=prior_confirmed+new_confirmed
+        base.confirmed=list({(x.category,x.text,x.source_quote):x for x in base.confirmed}.values())
+        base.missing=[x for x in base.missing if not any(x.category.lower() in y.text.lower() or x.category.lower() in y.category.lower() for y in base.confirmed)]
+        base.questions=[q for q in base.questions if not any(
+            q.question.lower() in y.text.lower()
+            or y.category.lower() in q.question.lower()
+            or y.text.lower() in q.question.lower()
+            for y in base.confirmed
+        )]
     base.readiness_score=min(100,base.readiness_score+30)
     return optional_llm(combined,base)

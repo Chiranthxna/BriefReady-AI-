@@ -10,7 +10,7 @@ type Analysis = {
 };
 type ChatRecord = {
   id: string; title: string; createdAt: number; updatedAt: number;
-  text: string; domain: string; reply: string; result: Analysis | null; editedResponse: string;
+  text: string; domain: string; reply: string; result: Analysis | null;   editedResponse: string; replyHistory: {id:string;text:string;createdAt:number}[];
 };
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -110,11 +110,13 @@ export default function Home() {
     const now = Date.now();
     const id = currentChatId || crypto.randomUUID();
     const title = overrides.title || chatTitle || "New client notebook";
+    const existing = library.find(x => x.id === id);
     const record: ChatRecord = {
-      id, title, createdAt: overrides.createdAt || now, updatedAt: now,
+      id, title, createdAt: overrides.createdAt || existing?.createdAt || now, updatedAt: now,
       text: overrides.text ?? text, domain: overrides.domain ?? domain,
       reply: overrides.reply ?? reply, result: nextResult,
-      editedResponse: overrides.editedResponse ?? (nextResult ? markdownFrom(nextResult) : "")
+      editedResponse: overrides.editedResponse ?? (nextResult ? markdownFrom(nextResult) : ""),
+      replyHistory: overrides.replyHistory ?? []
     };
     setCurrentChatId(id); setChatTitle(title);
     setLibrary(prev => {
@@ -162,6 +164,7 @@ export default function Home() {
 
   async function analyze(reclientReply = false) {
     if (!text.trim()) return setError("Paste a client request first.");
+    if (reclientReply && !reply.trim()) return setError("Paste the client's reply before re-briefing.");
     setLoading(true); setError("");
     try {
       const res = await fetch(`${API}/api/${reclientReply ? "reanalyze" : "analyze"}`, {
@@ -173,7 +176,14 @@ export default function Home() {
       setResult(analysis);
       const markdown = markdownFrom(analysis);
       setEditedResponse(markdown);
-      persistChat(analysis, {editedResponse: markdown, text, domain, reply});
+      if (reclientReply) {
+        const history = currentChatId
+          ? library.find(x => x.id === currentChatId)?.replyHistory || []
+          : [];
+        const updatedHistory = [...history, {id:crypto.randomUUID(),text:reply,createdAt:Date.now()}];
+        persistChat(analysis, {editedResponse: markdown, text, domain, reply:"", replyHistory:updatedHistory});
+        setReply("");
+      } else persistChat(analysis, {editedResponse: markdown, text, domain, reply});
     } catch (e) { setError(e instanceof Error ? e.message : "Analysis failed."); }
     finally { setLoading(false); }
   }
@@ -248,7 +258,9 @@ export default function Home() {
                 <pre>{editedResponse || markdownFrom(result)}</pre>}
             </div>
             <div className="actions"><button onClick={()=>download("md")}>Download Markdown</button><button onClick={()=>download("json")}>Download JSON</button><button onClick={copyEmail}>Copy Client Email</button><button onClick={()=>window.print()}>Print / Save PDF</button></div>
-            <div className="reply"><h3>Client replied?</h3><textarea value={reply} onChange={e=>setReply(e.target.value)} placeholder="Paste the client's reply here..."/><button onClick={()=>analyze(true)}>Re-evaluate brief</button></div>
+            <div className="reply"><h3>Client replied?</h3><textarea value={reply} onChange={e=>setReply(e.target.value)} placeholder="Paste the client's reply here..."/><button onClick={()=>analyze(true)} disabled={loading || !reply.trim()}>{loading?"Re-briefing...":"Re-evaluate brief"}</button>
+              {currentChatId && (library.find(x=>x.id===currentChatId)?.replyHistory || []).length>0 && <div className="reply-history"><h3>Client reply timeline</h3>{library.find(x=>x.id===currentChatId)?.replyHistory.map((item,index)=><div className="reply-record" key={item.id}><b>Reply {index+1} · {new Date(item.createdAt).toLocaleString()}</b><p>{item.text}</p></div>)}</div>}
+            </div>
           </div>}
       </div>
     </section>
